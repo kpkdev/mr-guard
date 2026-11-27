@@ -1,0 +1,92 @@
+[
+  {
+    "ID": "LAYOUT_HARDCODED_TEXT",
+    "Message": "User-visible text is hard-coded in a layout, so it cannot be translated and breaks RTL/localization. Move it to res/values/strings.xml and use @string/...",
+    "Severity": "warn",
+    "Query": "(attribute) @attr\n(#match? @attr \"^android:text\\s*=\\s*[\\x22'][^@?\\x22']\")"
+  },
+  {
+    "ID": "LAYOUT_MISSING_CONTENT_DESCRIPTION",
+    "Message": "An ImageView or ImageButton without android:contentDescription is invisible to accessibility screen readers (TalkBack). Add a string resource description or set it to @null if purely decorative.",
+    "Severity": "warn",
+    "Query": "(start_tag) @tag\n(self_closing_tag) @tag\n(#match? @tag \"^<(?:ImageView|ImageButton)\\b\")\n(#not-match? @tag \"android:contentDescription\\s*=\")"
+  },
+  {
+    "ID": "LAYOUT_HARDCODED_COLOR",
+    "Message": "A hard-coded ARGB hex color in a layout bypasses system theming and dark mode. Move it to res/values/colors.xml or reference a theme attribute (?attr/...).",
+    "Severity": "nit",
+    "Query": "(attribute) @attr\n(#match? @attr \"^android:(?:textColor|background|tint|cardBackgroundColor|fillColor|strokeColor)\\s*=\\s*[\\x22']#[0-9A-Fa-f]{3,8}[\\x22']\")"
+  },
+  {
+    "ID": "LAYOUT_RTL_LEFT_RIGHT",
+    "Message": "Using Left/Right layout margins or padding breaks right-to-left (RTL) locales. Use Start/End equivalents (e.g., layout_marginStart, paddingEnd).",
+    "Severity": "nit",
+    "Query": "(attribute) @attr\n(#match? @attr \"^android:(?:layout_marginLeft|layout_marginRight|paddingLeft|paddingRight|layout_alignLeft|layout_alignRight|layout_toLeftOf|layout_toRightOf|drawableLeft|drawableRight)\\s*=\")"
+  },
+  {
+    "ID": "LAYOUT_ABSOLUTE_LAYOUT",
+    "Message": "AbsoluteLayout positions children with fixed pixel coordinates and cannot adapt to different screen sizes, densities, or font scaling. Use ConstraintLayout.",
+    "Severity": "nit",
+    "Query": "(start_tag (tag_name) @tag)\n(#match? @tag \"^AbsoluteLayout$\")"
+  },
+  {
+    "ID": "LAYOUT_OVERDRAW_NESTED_WEIGHTS",
+    "Message": "Nested LinearLayout instances with layout_weight trigger exponential measurement passes (O(2^N)), freezing UI rendering on low-end hardware. Flatten using ConstraintLayout.",
+    "Severity": "nit",
+    "Query": "(element (start_tag (tag_name) @outer) (element (start_tag (tag_name) @inner (attribute (attribute_name) @weight))))\n(element (start_tag (tag_name) @outer) (element (self_closing_tag (tag_name) @inner (attribute (attribute_name) @weight))))\n(#match? @outer \"^LinearLayout$\")\n(#match? @inner \"^LinearLayout$\")\n(#match? @weight \"^android:layout_weight$\")",
+    "Report": [
+      "weight"
+    ]
+  },
+  {
+    "ID": "LAYOUT_HARDCODED_DIMEN",
+    "Message": "Hardcoded dp/sp values inside layout attributes break design consistency across screen buckets. Move dimensions to res/values/dimens.xml (@dimen/...).",
+    "Severity": "nit",
+    "Query": "(attribute) @attr\n(#match? @attr \"^android:(?:layout_width|layout_height|layout_margin|layout_marginStart|layout_marginEnd|layout_marginTop|layout_marginBottom|padding|paddingStart|paddingEnd|paddingTop|paddingBottom)\\s*=\\s*[\\x22'][0-9]+(?:dp|px)[\\x22']\")"
+  },
+  {
+    "ID": "LAYOUT_TEXT_SIZE_DP_UNIT",
+    "Message": "Setting android:textSize using dp or px instead of sp ignores user accessibility font scaling preferences. Always use sp for text sizes.",
+    "Severity": "nit",
+    "Query": "(attribute) @attr\n(#match? @attr \"^android:textSize\\s*=\\s*[\\x22'][0-9]+(?:dp|px)[\\x22']\")"
+  },
+  {
+    "ID": "LAYOUT_NON_TEXT_SP_UNIT",
+    "Message": "Using sp units for margins, padding, or dimensions causes layout distortion when users increase accessibility font size. Use dp for structural dimensions.",
+    "Severity": "nit",
+    "Query": "(attribute) @attr\n(#match? @attr \"^android:(?:layout_width|layout_height|layout_margin|padding|layout_marginStart|layout_marginEnd)\\s*=\\s*[\\x22'][0-9]+sp[\\x22']\")"
+  },
+  {
+    "ID": "LAYOUT_UNNECESSARY_ROOT_FRAME",
+    "Message": "Top-level layout files designed for inclusion (<include>) should use <merge> instead of a redundant FrameLayout/LinearLayout root to prevent view hierarchy bloating.",
+    "Severity": "nit",
+    "Query": "(start_tag) @tag\n(#match? @tag \"^<(?:FrameLayout|LinearLayout|RelativeLayout)\\b\")\n(#match? @tag \"tools:parentTag\\s*=\")"
+  },
+  {
+    "ID": "LAYOUT_CLICKABLE_WITHOUT_FOCUSABLE",
+    "Message": "Views with android:clickable=\"true\" missing android:focusable=\"true\" cannot be navigated using D-pad, keyboard, or hardware accessibility controls.",
+    "Severity": "nit",
+    "Query": "(start_tag) @tag\n(self_closing_tag) @tag\n(#match? @tag \"android:clickable\\s*=\\s*[\\x22']true[\\x22']\")\n(#not-match? @tag \"android:focusable\\s*=\")"
+  },
+  {
+    "ID": "LAYOUT_HARDCODED_FILL_PARENT",
+    "Message": "fill_parent is deprecated since API 8. Use match_parent instead.",
+    "Severity": "nit",
+    "Query": "(attribute) @attr\n(#match? @attr \"^android:(?:layout_width|layout_height)\\s*=\\s*[\\x22']fill_parent[\\x22']\")"
+  },
+  {
+    "ID": "LAYOUT_DRAWABLE_NO_AUTO_MIRROR",
+    "Message": "Vector drawables with directional arrows or navigation icons missing android:autoMirrored=\"true\" fail to mirror automatically in RTL layouts.",
+    "Severity": "nit",
+    "Query": "(element (start_tag (tag_name) @root) @roottag (element (self_closing_tag (tag_name) @path (attribute (attribute_name) @pd))))\n(#match? @root \"^vector$\")\n(#match? @path \"^path$\")\n(#match? @pd \"^android:pathData$\")\n(#not-match? @roottag \"android:autoMirrored\\s*=\\s*[\\x22']true[\\x22']\")",
+    "Report": [
+      "pd"
+    ]
+  },
+  {
+    "ID": "LAYOUT_RADIO_GROUP_MISSING_ORIENTATION",
+    "Message": "RadioGroup without explicit android:orientation defaults to horizontal, which can clip option labels in narrower screen configurations.",
+    "Severity": "nit",
+    "Query": "(start_tag) @tag\n(self_closing_tag) @tag\n(#match? @tag \"^<RadioGroup\\b\")\n(#not-match? @tag \"android:orientation\\s*=\")"
+  }
+]

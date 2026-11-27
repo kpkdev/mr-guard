@@ -1,0 +1,440 @@
+[
+  {
+    "ID": "STATIC_CONTEXT_LEAK",
+    "Message": "Holding Context, Activity, Fragment, or View in a static object pins the View hierarchy in memory across configuration changes, causing severe OOM leaks.",
+    "Severity": "blocker",
+    "Query": "(object_declaration (type_identifier) (class_body (property_declaration) @prop))\n(#match? @prop \":\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*(?:Activity|Context|ContextWrapper|View|Fragment|Dialog|Window|WebView|MainActivity|AppCompatActivity)\\\\b\")\n(companion_object (class_body (property_declaration) @prop))\n(#match? @prop \":\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*(?:Activity|Context|ContextWrapper|View|Fragment|Dialog|Window|WebView|MainActivity|AppCompatActivity)\\\\b\")"
+  },
+  {
+    "ID": "STATIC_LIVEDATA_DECLARATION",
+    "Message": "LiveData declared inside a static object bypasses LifecycleOwner scope bounds. Use StateFlow/SharedFlow or expose LiveData via a scoped delegate.",
+    "Severity": "warn",
+    "Query": "(object_declaration (type_identifier) (class_body (property_declaration) @prop))\n(#match? @prop \":\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*(?:LiveData|MutableLiveData|MediatorLiveData)\\\\b\")\n(companion_object (class_body (property_declaration) @prop))\n(#match? @prop \":\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*(?:LiveData|MutableLiveData|MediatorLiveData)\\\\b\")"
+  },
+  {
+    "ID": "VIEWMODEL_HOLDS_CONTEXT",
+    "Message": "A ViewModel that holds a Context, Activity, Fragment, or View outlives the UI and leaks it. Pass application context, or keep only data/StateFlow in the ViewModel.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"(?s)class\\\\s+\\\\w+[^{]*:\\\\s*[^{]*\\\\b(?:Android)?ViewModel\\\\b\")\n(#match? @cls \"\\\\b\\\\w+\\\\s*:\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*(?:Activity|Context|ContextWrapper|View|Fragment|Dialog|Window|WebView|MainActivity|AppCompatActivity)\\\\b\")"
+  },
+  {
+    "ID": "FRAGMENT_BINDING_NOT_CLEARED",
+    "Message": "A Fragment binding that is not cleared in onDestroyView keeps the Fragment's View hierarchy alive after the view is destroyed.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"(?s)class\\\\s+\\\\w+[^{]*:\\\\s*[^{]*\\\\b(?:Fragment|DialogFragment|BottomSheetDialogFragment)\\\\b\")\n(#match? @cls \"\\\\b\\\\w*Binding\\\\b\")\n(#not-match? @cls \"onDestroyView[^{]*\\\\{[\\\\s\\\\S]*?=\\\\s*null\")"
+  },
+  {
+    "ID": "WEBVIEW_NO_EXPLICIT_DESTROY",
+    "Message": "Class manages a WebView without invoking .destroy() in teardown hooks. Native C++ Chromium allocations will leak.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bWebView\\\\b\")\n(#not-match? @cls \"\\\\bdestroy\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "HANDLER_CALLBACKS_NOT_REMOVED",
+    "Message": "postDelayed() callbacks are never removed, so the Handler keeps the enclosing Activity/Fragment (and its views) alive after teardown.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bpostDelayed\\\\s*\\\\(\")\n(#not-match? @cls \"removeCallbacks\")"
+  },
+  {
+    "ID": "RECEIVER_NOT_UNREGISTERED",
+    "Message": "registerReceiver() has no matching unregisterReceiver(), leaking the receiver and its captured Activity/Fragment.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bregisterReceiver\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\bunregisterReceiver\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "SENSOR_LISTENER_NOT_UNREGISTERED",
+    "Message": "Sensor listeners are never unregistered, keeping the Activity registered with the system sensor service after it is gone.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bregisterListener\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\bunregisterListener\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "CONTENT_OBSERVER_NOT_UNREGISTERED",
+    "Message": "A ContentObserver registered with registerContentObserver() is never unregistered, leaking the observer and the Activity it captures.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bregisterContentObserver\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\bunregisterContentObserver\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "RX_SUBSCRIPTION_NOT_DISPOSED",
+    "Message": "RxJava subscriptions are never disposed (no CompositeDisposable/dispose), so streams keep emitting into a destroyed UI.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\.subscribe\\\\s*[({]\")\n(#not-match? @cls \"CompositeDisposable|\\\\.dispose\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "ADAPTER_HOLDS_ACTIVITY",
+    "Message": "An Adapter holding an Activity or Fragment keeps the whole screen (and its views) alive for as long as the list is cached. Pass app Context or lambdas instead.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"class\\\\s+\\\\w*Adapter\\\\b\")\n(#match? @cls \"\\\\w+\\\\s*:\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*(?:Activity|AppCompatActivity|Fragment)\\\\b\")"
+  },
+  {
+    "ID": "ACTIVITY_MANUAL_COROUTINE_SCOPE",
+    "Message": "Creating a CoroutineScope inside an Activity/Fragment bypasses lifecycle cancellation; leaked jobs keep running against a destroyed view. Use lifecycleScope or viewLifecycleOwner.lifecycleScope.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"(?s)class\\\\s+\\\\w+[^{]*:\\\\s*[^{]*\\\\b(?:Activity|Fragment|AppCompatActivity)\\\\b\")\n(#match? @cls \"\\\\bCoroutineScope\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\.cancel\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "GLOBAL_SCOPE_USAGE",
+    "Message": "GlobalScope is not bound to any lifecycle: launched jobs outlive the screen and keep mutating a dead UI. Use viewModelScope, lifecycleScope, or an injected application scope.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"^(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*GlobalScope\\\\.(?:launch|async|produce|broadcast|future)\\\\b\")"
+  },
+  {
+    "ID": "RUN_BLOCKING",
+    "Message": "runBlocking blocks the calling thread; on the main thread it freezes the UI and can ANR. Expose suspend functions and collect from a lifecycle scope.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"^(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*runBlocking\\\\b\")"
+  },
+  {
+    "ID": "THREAD_SLEEP",
+    "Message": "Thread.sleep() parks a real thread and is never cancellable; in coroutine code it defeats structured concurrency and can freeze the main thread.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"^(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*Thread\\\\.sleep\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "ASYNC_TASK_USAGE",
+    "Message": "AsyncTask is deprecated and leaks the enclosing Activity, ignores errors, and cannot be cancelled reliably. Use coroutines or java.util.concurrent executors.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bAsyncTask\\\\b\")"
+  },
+  {
+    "ID": "FLOW_COLLECT_WITHOUT_LIFECYCLE",
+    "Message": "Collecting a Flow in a Fragment/Activity without repeatOnLifecycle / flowWithLifecycle keeps the collector active while the UI is in the background, wasting work and touching dead views.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"(?s)class\\\\s+\\\\w+[^{]*:\\\\s*[^{]*\\\\b(?:Fragment|Activity|AppCompatActivity)\\\\b\")\n(#match? @cls \"\\\\.(?:collect|collectLatest|collectIndexed)\\\\s*[({]\")\n(#not-match? @cls \"repeatOnLifecycle|flowWithLifecycle|launchWhen|collectAsStateWithLifecycle\")"
+  },
+  {
+    "ID": "NOTIFY_DATA_SET_CHANGED",
+    "Message": "notifyDataSetChanged() re-renders every row and kills item animations. Use DiffUtil / ListAdapter with notifyItemChanged(index, payload).",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\.notifyDataSetChanged\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "START_ACTIVITY_FOR_RESULT",
+    "Message": "startActivityForResult() is deprecated and loses the result across process death. Use the Activity Result API (registerForActivityResult).",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bstartActivityForResult\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "ON_ACTIVITY_RESULT_OVERRIDE",
+    "Message": "onActivityResult() is deprecated and bypasses the Activity Result API's type safety and lifecycle handling.",
+    "Severity": "warn",
+    "Query": "(function_declaration) @fn\n(#match? @fn \"\\\\bfun\\\\s+onActivityResult\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "ON_BACK_PRESSED_OVERRIDE",
+    "Message": "onBackPressed() is deprecated; it cannot participate in the predictive-back system and is ignored on API 33+. Use onBackPressedDispatcher or OnBackPressedCallback.",
+    "Severity": "nit",
+    "Query": "(function_declaration) @fn\n(#match? @fn \"\\\\bfun\\\\s+onBackPressed\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "REGISTER_RECEIVER_NO_FLAGS",
+    "Message": "Starting with Android 13/14, runtime receivers must declare RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED; without a flag the call throws or silently under-delivers on newer targets.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bregisterReceiver\\\\s*\\\\(\")\n(#not-match? @call \"RECEIVER_(?:NOT_)?EXPORTED\")"
+  },
+  {
+    "ID": "GET_PARCELABLE_EXTRA_UNTYPED",
+    "Message": "Untyped getParcelableExtra()/getSerializableExtra() are deprecated on API 33+ and the raw cast can throw. Pass the target class or use the typed extension.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\b(?:getParcelableExtra|getSerializableExtra)\\\\s*\\\\(\\\\s*[^,()]+\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "GET_COLOR_DEPRECATED",
+    "Message": "Resources.getColor() ignores the theme and is deprecated since API 23. Use ContextCompat.getColor() or MaterialColors.getColor().",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bresources\\\\s*\\\\.\\\\s*getColor\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "HTML_FROM_HTML",
+    "Message": "Html.fromHtml() is deprecated and its output varies by API level. Use HtmlCompat.fromHtml() with an explicit flag.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bHtml\\\\s*\\\\.\\\\s*fromHtml\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "GET_DEFAULT_DISPLAY",
+    "Message": "Display.getDefaultDisplay() is deprecated and returns a stale display on multi-window/foldable devices. Use WindowMetrics from WindowManager.",
+    "Severity": "nit",
+    "Query": "(navigation_expression) @nav\n(#match? @nav \"^[A-Za-z_][A-Za-z0-9_.]*\\\\.defaultDisplay$\")\n\n(call_expression) @call\n(#match? @call \"\\\\bgetDefaultDisplay\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "LOCAL_BROADCAST_MANAGER",
+    "Message": "LocalBroadcastManager is deprecated and its broadcasts are not delivered reliably across processes. Use a shared flow, LiveData, or an explicit callback.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bLocalBroadcastManager\\\\b\")"
+  },
+  {
+    "ID": "LISTVIEW_USAGE",
+    "Message": "ListView/GridView are legacy widgets without view recycling guarantees or DiffUtil support. Use RecyclerView (or LazyColumn in Compose).",
+    "Severity": "nit",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\b(?:ListView|GridView|ExpandableListView)\\\\b\")"
+  },
+  {
+    "ID": "SHARED_PREFERENCES_COMMIT",
+    "Message": "commit() writes synchronously on the calling thread (often the main thread). Use apply() unless you are already on a background thread and need the result.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\.commit\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "FIND_VIEW_BY_ID",
+    "Message": "findViewById() returns nullable views and the casts are unchecked. Prefer ViewBinding, which is null-safe and type-safe at compile time.",
+    "Severity": "nit",
+    "Query": "(function_body) @body\n(#match? @body \"\\\\bfindViewById\\\\s*[<(]\")\n\n(property_declaration) @prop\n(#match? @prop \"\\\\bfindViewById\\\\s*[<(]\")"
+  },
+  {
+    "ID": "WEBVIEW_JAVASCRIPT_ENABLED",
+    "Message": "Enabling JavaScript on a WebView that loads untrusted or remote content exposes the app to XSS-driven bridge attacks. Keep it off, or restrict origins with a strict allowlist.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bsetJavaScriptEnabled\\\\s*\\\\(\\\\s*true\\\\s*\\\\)\")\n\n(assignment) @assign\n(#match? @assign \"\\\\bjavaScriptEnabled\\\\s*=\\\\s*true\")"
+  },
+  {
+    "ID": "WEBVIEW_ADD_JS_INTERFACE",
+    "Message": "addJavascriptInterface() exposes native methods to every page loaded in the WebView. On API < 17 it allows reflection-based RCE; on any API a malicious page can call the bridge.",
+    "Severity": "blocker",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\baddJavascriptInterface\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "WEBVIEW_FILE_ACCESS",
+    "Message": "Allowing file:// access (especially universal access from file URLs) lets a loaded page read local files and exfiltrate them. Keep file access disabled unless strictly required.",
+    "Severity": "blocker",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bset(?:AllowFileAccess|AllowUniversalAccessFromFileURLs|AllowFileAccessFromFileURLs)\\\\s*\\\\(\\\\s*true\\\\s*\\\\)\")\n\n(assignment) @assign\n(#match? @assign \"\\\\b(?:allowFileAccess|allowUniversalAccessFromFileURLs|allowFileAccessFromFileURLs)\\\\s*=\\\\s*true\")"
+  },
+  {
+    "ID": "WEBVIEW_DEBUG_ENABLED",
+    "Message": "setWebContentsDebuggingEnabled(true) ships a debuggable WebView to production, letting anyone with USB access inspect and script the app's web content.",
+    "Severity": "blocker",
+    "Query": "(source_file) @file\n(#match? @file \"\\\\bsetWebContentsDebuggingEnabled\\\\s*\\\\(\\\\s*true\\\\s*\\\\)\")\n(#not-match? @file \"BuildConfig\\\\.DEBUG\")"
+  },
+  {
+    "ID": "WEBVIEW_LOADURL_JAVASCRIPT",
+    "Message": "Loading a javascript: URL executes attacker-controlled script in the WebView's origin, which can reach any registered JS bridge.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bloadUrl\\\\s*\\\\([^)]*javascript:\")"
+  },
+  {
+    "ID": "SSL_ERROR_PROCEED",
+    "Message": "Calling proceed() in onReceivedSslError() accepts invalid certificates and makes every HTTPS request interceptable. Always call cancel() or show a non-bypassable error.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"onReceivedSslError\")\n(#match? @cls \"\\\\bproceed\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "TRUST_ALL_CERTS",
+    "Message": "An X509TrustManager with an empty checkServerTrusted() accepts any certificate, including forged ones, and defeats TLS entirely.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"X509TrustManager\")\n(#match? @cls \"checkServerTrusted[^{]*\\\\{\\\\s*\\\\}\")"
+  },
+  {
+    "ID": "HOSTNAME_VERIFIER_BYPASS",
+    "Message": "A HostnameVerifier that returns true unconditionally accepts any host name for any certificate, enabling trivial MITM attacks.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"HostnameVerifier\")\n(#match? @cls \"verify[^{]*\\\\{[^}]*return\\\\s+true\")"
+  },
+  {
+    "ID": "CLEARTEXT_HTTP_URL",
+    "Message": "Plain http:// traffic can be modified and read by anyone on the network path. Use https:// and a network security config that forbids cleartext.",
+    "Severity": "warn",
+    "Query": "(string_literal) @url\n(#match? @url \"^\\\\x22http://\")\n(#not-match? @url \"^\\\\x22http://(?:localhost|127\\\\.0\\\\.0\\\\.1|10\\\\.0\\\\.2\\\\.2|schemas\\\\.android\\\\.com|www\\\\.w3\\\\.org)\")"
+  },
+  {
+    "ID": "PENDING_INTENT_NOT_IMMUTABLE",
+    "Message": "PendingIntent with neither FLAG_IMMUTABLE nor FLAG_MUTABLE is a hard failure on Android 12+ and lets any app on the device fill in the base intent. Pass FLAG_IMMUTABLE.",
+    "Severity": "blocker",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bPendingIntent\\\\s*\\\\.\\\\s*(?:getActivity|getBroadcast|getService|getForegroundService)\\\\s*\\\\(\")\n(#not-match? @call \"FLAG_(?:IMMUTABLE|MUTABLE)\")"
+  },
+  {
+    "ID": "PENDING_INTENT_MUTABLE",
+    "Message": "PendingIntent is explicitly mutable, so any app holding it can fill in the base intent and extras. Use FLAG_IMMUTABLE unless the receiver genuinely needs to be modified.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bPendingIntent\\\\s*\\\\.\\\\s*(?:getActivity|getBroadcast|getService|getForegroundService)\\\\s*\\\\(\")\n(#match? @call \"FLAG_MUTABLE\")\n(#not-match? @call \"FLAG_IMMUTABLE\")"
+  },
+  {
+    "ID": "ECB_CIPHER_MODE",
+    "Message": "ECB mode encrypts identical plaintext blocks to identical ciphertext blocks, leaking structure. Use AES/GCM/NoPadding with a random IV.",
+    "Severity": "blocker",
+    "Query": "(string_literal) @mode\n(#match? @mode \"(?i)/ECB/\")"
+  },
+  {
+    "ID": "WEAK_HASH",
+    "Message": "MD5 and SHA-1 are broken for security purposes (collisions are practical). Use SHA-256 or better; for passwords use PBKDF2, bcrypt, or Argon2.",
+    "Severity": "warn",
+    "Query": "(string_literal) @alg\n(#match? @alg \"^\\\\x22(?:MD2|MD4|MD5|SHA-?1)\\\\x22\")"
+  },
+  {
+    "ID": "INSECURE_RANDOM",
+    "Message": "Random / Math.random() are predictable PRNGs and must not generate tokens, keys, nonces, or session IDs. Use java.security.SecureRandom.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"^(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*Random\\\\s*\\\\(\\\\s*\\\\)$\")\n\n(call_expression) @math\n(#match? @math \"\\\\bMath\\\\s*\\\\.\\\\s*random\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "MODE_WORLD_READABLE",
+    "Message": "MODE_WORLD_READABLE / MODE_WORLD_WRITEABLE make private files readable or writable by every app on the device. They throw on API 24+; use MODE_PRIVATE.",
+    "Severity": "blocker",
+    "Query": "(call_expression) @call\n(#match? @call \"MODE_WORLD_(?:READABLE|WRITEABLE)\")"
+  },
+  {
+    "ID": "HARDCODED_API_KEY",
+    "Message": "A live-looking API key, cloud credential, or private key is embedded in source. Move it to a backend or a secrets store; anything in the APK is extractable.",
+    "Severity": "blocker",
+    "Query": "(string_literal) @secret\n(#match? @secret \"^\\\\x22(?:AIza[0-9A-Za-z_\\\\-]{30,}|AKIA[0-9A-Z]{16}|sk_live_[0-9A-Za-z]{10,}|ghp_[0-9A-Za-z]{36}|xox[baprs]-[0-9A-Za-z\\\\-]{10,}|-----BEGIN (?:RSA )?PRIVATE KEY-----)\")"
+  },
+  {
+    "ID": "HARDCODED_PASSWORD_PROPERTY",
+    "Message": "A password or token is hard-coded in source. Ship secrets via a backend, Android Keystore, or EncryptedSharedPreferences, never as literals.",
+    "Severity": "blocker",
+    "Query": "(property_declaration) @prop\n(#match? @prop \"(?i)(?:val|var)\\\\s+\\\\w*(?:password|passwd|secret|apikey|token|accesstoken)\\\\w*\\\\s*(?::\\\\s*String\\\\s*)?=\\\\s*\\\\x22\")"
+  },
+  {
+    "ID": "LOG_SENSITIVE_DATA",
+    "Message": "Logging passwords, tokens, or authorization headers leaks credentials to logcat, crash reports, and on-device log buffers.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bLog\\\\s*\\\\.\\\\s*[dviwe]\\\\s*\\\\(\")\n(#match? @call \"(?i)(?:password|passwd|token|secret|authorization|apikey)\")"
+  },
+  {
+    "ID": "EXTERNAL_STORAGE_PATH",
+    "Message": "Environment.getExternalStorageDirectory()/PublicDirectory() are deprecated and, under scoped storage, return paths your app cannot freely read or write. Use app-specific dirs or MediaStore.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bEnvironment\\\\s*\\\\.\\\\s*getExternalStorage(?:Public)?Directory\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "HANDLER_NO_LOOPER",
+    "Message": "The no-arg Handler() constructor is deprecated: it binds to whatever Looper happens to be current, so on a background thread it throws or silently posts to the wrong queue. Pass Looper.getMainLooper() explicitly.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"^Handler\\\\s*\\\\(\\\\s*\\\\)$\")"
+  },
+  {
+    "ID": "SET_HAS_OPTIONS_MENU",
+    "Message": "Fragment.setHasOptionsMenu() is deprecated in favor of the MenuProvider API, which survives fragment recreation correctly.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bsetHasOptionsMenu\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "NOT_NULL_ASSERTION",
+    "Message": "The !! operator turns a nullability mistake into a runtime NPE with no context. Use ?., ?:, requireNotNull(), or checkNotNull() so the failure is explicit.",
+    "Severity": "warn",
+    "Query": "(\"!!\") @op"
+  },
+  {
+    "ID": "EMPTY_CATCH_BLOCK",
+    "Message": "An empty catch block swallows the exception and leaves the app in an unknown state with no diagnostics. Log it, rethrow it, or handle it explicitly.",
+    "Severity": "warn",
+    "Query": "(catch_block) @cb\n(#match? @cb \"\\\\{\\\\s*\\\\}$\")"
+  },
+  {
+    "ID": "CATCH_THROWABLE",
+    "Message": "Catching Throwable also catches OutOfMemoryError, StackOverflowError, and CancellationException, hiding fatal conditions and breaking coroutine cancellation. Catch Exception (and rethrow CancellationException).",
+    "Severity": "warn",
+    "Query": "(catch_block) @cb\n(#match? @cb \"catch\\\\s*\\\\(\\\\s*\\\\w+\\\\s*:\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*Throwable\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "PRINTLN_IN_PRODUCTION",
+    "Message": "println / System.out bypass the Android log system: output has no tag or priority, is stripped inconsistently, and ships to production. Use Log or a logging facade.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"^(?:System\\\\s*\\\\.\\\\s*out\\\\s*\\\\.\\\\s*)?println\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "PRINT_STACK_TRACE",
+    "Message": "printStackTrace() writes to stderr, which is not captured by crash reporting and is invisible in logcat on many devices. Log the throwable instead.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\.printStackTrace\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "TODO_CALL",
+    "Message": "TODO() throws NotImplementedError at runtime. Replace it with a real implementation before shipping; Android lint fails release builds on it.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"^TODO\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "MUTABLE_DATA_CLASS",
+    "Message": "A data class with var properties is mutable, so its hashCode changes after insertion into hash-based collections (and Compose state sees unstable keys). Use val.",
+    "Severity": "nit",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bdata\\\\s+class\\\\b\")\n(#match? @cls \"\\\\bvar\\\\s+\\\\w+\\\\s*[:=]\")"
+  },
+  {
+    "ID": "EQUALS_WITHOUT_HASHCODE",
+    "Message": "Overriding equals() without hashCode() breaks HashMap/HashSet lookups and Compose equality checks. Override both, or use a data class.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"fun\\\\s+equals\\\\s*\\\\(\")\n(#not-match? @cls \"fun\\\\s+hashCode\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "LOCALE_INSENSITIVE_CASE",
+    "Message": "Case conversion without an explicit Locale produces wrong results in Turkish/Azeri locales (i -> İ). Use uppercase(Locale.ROOT) for identifiers and keys.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\.(?:toUpperCase|toLowerCase|uppercase|lowercase)\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "STRING_FORMAT_WITHOUT_LOCALE",
+    "Message": "String.format() without a Locale uses the device default, producing Arabic digits and comma decimal separators in machine-readable strings. Pass Locale.ROOT (or a user-facing Locale explicitly).",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bString\\\\s*\\\\.\\\\s*format\\\\s*\\\\(\")\n(#not-match? @call \"Locale\")"
+  },
+  {
+    "ID": "MUTABLE_STATE_EXPOSED",
+    "Message": "Exposing a MutableStateFlow/MutableLiveData as a public property lets any caller mutate shared UI state. Keep it private and expose a read-only StateFlow/LiveData.",
+    "Severity": "warn",
+    "Query": "(property_declaration) @prop\n(#match? @prop \"[:=]\\\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*Mutable(?:StateFlow|SharedFlow|LiveData)\\\\b\")\n(#not-match? @prop \"^\\\\s*(?:@\\\\w+(?:\\\\([^)]*\\\\))?\\\\s+)*(?:private|internal|protected)\\\\b\")"
+  },
+  {
+    "ID": "COMPOSABLE_MISSING_MODIFIER_PARAM",
+    "Message": "A @Composable that emits UI should accept a modifier: Modifier parameter so callers can size, pad, and align it. Without it the component cannot be composed into a caller's layout.",
+    "Severity": "nit",
+    "Query": "(function_declaration) @fn\n(#match? @fn \"@(?:[A-Za-z_][A-Za-z0-9_.]*\\\\.)?Composable\\\\b\")\n(#not-match? @fn \"\\\\bmodifier\\\\s*:\\\\s*Modifier\\\\b\")\n(#not-match? @fn \"@Preview\")"
+  },
+  {
+    "ID": "LAZY_ITEMS_WITHOUT_KEY",
+    "Message": "LazyColumn/LazyRow items() without a stable key re-compose and lose scroll/state when the list reorders. Pass key = { it.id }.",
+    "Severity": "nit",
+    "Query": "(call_expression) @call\n(#match? @call \"^(?:[A-Za-z_][A-Za-z0-9_]*\\\\.)*(?:items|itemsIndexed)\\\\s*\\\\(\")\n(#not-match? @call \"\\\\bkey\\\\s*=\")"
+  },
+  {
+    "ID": "COLLECT_AS_STATE",
+    "Message": "collectAsState() keeps collecting while the composable is not visible. Use collectAsStateWithLifecycle() so collection stops when the host lifecycle drops below STARTED.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"\\\\bcollectAsState\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "LIVEDATA_OBSERVE_THIS_IN_FRAGMENT",
+    "Message": "Observing LiveData with `this` in a Fragment ties the observer to the Fragment lifecycle, not its view, so it keeps updating after onDestroyView and crashes on a null binding. Use viewLifecycleOwner.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"(?s)class\\\\s+\\\\w+[^{]*:\\\\s*[^{]*\\\\bFragment\\\\b\")\n(#match? @cls \"\\\\.observe\\\\s*\\\\(\\\\s*this\\\\s*[,)]\")"
+  },
+  {
+    "ID": "FOR_LOOP_UNTIL_SIZE",
+    "Message": "`for (i in 0 until list.size)` is an off-by-one waiting to happen and hides the collection's own indices. Use `for (i in list.indices)` or iterate the elements directly.",
+    "Severity": "nit",
+    "Query": "(for_statement) @loop\n(#match? @loop \"\\\\buntil\\\\s+[A-Za-z_][A-Za-z0-9_.]*\\\\.size\\\\b\")"
+  },
+  {
+    "ID": "COMPOSE_STATE_WITHOUT_REMEMBER",
+    "Message": "mutableStateOf() created directly in a composable is a new state object on every recomposition, so the value resets and recomposition loops. Wrap it in remember { } (or use rememberSaveable).",
+    "Severity": "warn",
+    "Query": "(function_declaration) @fn\n(#match? @fn \"@(?:[A-Za-z_][A-Za-z0-9_.]*\\\\.)?Composable\\\\b\")\n(#match? @fn \"=\\\\s*mutableStateOf\\\\s*\\\\(\")\n(#not-match? @fn \"remember\")"
+  },
+  {
+    "ID": "WAKELOCK_NOT_RELEASED",
+    "Message": "Acquiring a PowerManager.WakeLock without release() or a timeout parameter causes device battery drain and keeps the CPU awake indefinitely after teardown.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bnewWakeLock\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\brelease\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "BLE_SCAN_NOT_STOPPED",
+    "Message": "BluetoothLeScanner.startScan() without a matching stopScan() call in onStop()/onDestroy() keeps the Bluetooth chip active and drains battery/system memory.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bstartScan\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\bstopScan\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "CURSOR_NOT_CLOSED",
+    "Message": "Raw SQLite Cursor, InputStream, or OutputStream created without .use { } or .close() leaks underlying native file descriptors.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\b(?:rawQuery|query|openFileInput|openFileOutput)\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\b(?:use|close)\\\\b\")"
+  },
+  {
+    "ID": "MAIN_DISPATCHER_BLOCKING_IO",
+    "Message": "Performing file I/O, socket operations, or raw USB/Serial reads on Dispatchers.Main freezes the UI thread and triggers ANRs. Use Dispatchers.IO.",
+    "Severity": "warn",
+    "Query": "(call_expression) @call\n(#match? @call \"withContext\\\\s*\\\\(\\\\s*Dispatchers\\\\.Main\")\n(#match? @call \"\\\\b(?:FileInputStream|FileOutputStream|Socket|DatagramSocket|readText|writeText)\\\\b\")"
+  },
+  {
+    "ID": "DIRECT_SINGLETON_SERVICE_LOCATOR",
+    "Message": "Calling static .getInstance() or singleton methods directly inside UI/View logic couples UI components to concrete implementations. Inject interfaces via Dependency Injection.",
+    "Severity": "nit",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"(?s)class\\\\s+\\\\w+[^{]*:\\\\s*[^{]*\\\\b(?:Activity|Fragment|View|ViewModel)\\\\b\")\n(#match? @cls \"\\\\b[A-Z]\\\\w+(?:Manager|Service|Repository)\\\\.(?:getInstance|instance)\\\\b\")"
+  }
+]

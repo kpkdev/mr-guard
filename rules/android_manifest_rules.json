@@ -1,0 +1,59 @@
+[
+  {
+    "ID": "MANIFEST_ALLOW_BACKUP",
+    "Message": "android:allowBackup=\"true\" (the default) copies app data, including tokens and cached PII, to Google backup and adb backup. Set it to false or supply strict backup rules.",
+    "Severity": "warn",
+    "Query": "(start_tag) @tag\n(#match? @tag \"^<application\\b\")\n(#match? @tag \"android:allowBackup\\s*=\\s*[\\x22']true[\\x22']\")"
+  },
+  {
+    "ID": "MANIFEST_DEBUGGABLE",
+    "Message": "android:debuggable=\"true\" lets anyone attach a debugger and dump memory of a production build. Never ship it; use debuggable build types instead.",
+    "Severity": "blocker",
+    "Query": "(start_tag) @tag\n(#match? @tag \"^<application\\b\")\n(#match? @tag \"android:debuggable\\s*=\\s*[\\x22']true[\\x22']\")"
+  },
+  {
+    "ID": "MANIFEST_CLEARTEXT_TRAFFIC",
+    "Message": "android:usesCleartextTraffic=\"true\" permits unencrypted HTTP for every host. Use a network security config that allowlists only the hosts that truly need cleartext.",
+    "Severity": "blocker",
+    "Query": "(start_tag) @tag\n(#match? @tag \"^<application\\b\")\n(#match? @tag \"android:usesCleartextTraffic\\s*=\\s*[\\x22']true[\\x22']\")"
+  },
+  {
+    "ID": "MANIFEST_EXPORTED_COMPONENT_NO_PERMISSION",
+    "Message": "An exported activity/service/receiver/provider without android:permission can be launched or bound by any installed app. Add a signature permission, or stop exporting it.",
+    "Severity": "blocker",
+    "Query": "(element (start_tag) @tag) @el\n(element (self_closing_tag) @tag) @el\n(#match? @tag \"^<(?:activity|activity-alias|service|receiver|provider)\\b\")\n(#match? @tag \"android:exported\\s*=\\s*[\\x22']true[\\x22']\")\n(#not-match? @tag \"android:permission\\s*=\")\n(#not-match? @el \"android\\.intent\\.category\\.LAUNCHER\")",
+    "Report": [
+      "tag"
+    ]
+  },
+  {
+    "ID": "MANIFEST_REQUEST_LEGACY_STORAGE",
+    "Message": "android:requestLegacyExternalStorage=\"true\" opts out of scoped storage and is ignored on Android 11+. Migrate to MediaStore or app-specific directories.",
+    "Severity": "warn",
+    "Query": "(start_tag) @tag\n(#match? @tag \"^<application\\b\")\n(#match? @tag \"android:requestLegacyExternalStorage\\s*=\\s*[\\x22']true[\\x22']\")"
+  },
+  {
+    "ID": "MANIFEST_EXTERNAL_STORAGE_PERMISSION",
+    "Message": "READ/WRITE_EXTERNAL_STORAGE are deprecated under scoped storage and WRITE is ignored on Android 11+. Use MediaStore, SAF, or app-specific storage instead.",
+    "Severity": "warn",
+    "Query": "(start_tag) @tag\n(self_closing_tag) @tag\n(#match? @tag \"^<uses-permission(?:-sdk-23)?\\b\")\n(#match? @tag \"android\\.permission\\.(?:READ|WRITE)_EXTERNAL_STORAGE\")"
+  },
+  {
+    "ID": "MANIFEST_QUERY_ALL_PACKAGES",
+    "Message": "QUERY_ALL_PACKAGES is a Play-policy restricted permission and defeats package visibility filtering. Declare the specific <queries> you need instead.",
+    "Severity": "blocker",
+    "Query": "(start_tag) @tag\n(self_closing_tag) @tag\n(#match? @tag \"^<uses-permission\\b\")\n(#match? @tag \"android\\.permission\\.QUERY_ALL_PACKAGES\")"
+  },
+  {
+    "ID": "MANIFEST_SYSTEM_ALERT_WINDOW",
+    "Message": "SYSTEM_ALERT_WINDOW (draw over other apps) is a highly abusable permission and triggers Play policy review. Use it only for a core user-facing feature.",
+    "Severity": "blocker",
+    "Query": "(start_tag) @tag\n(self_closing_tag) @tag\n(#match? @tag \"^<uses-permission\\b\")\n(#match? @tag \"android\\.permission\\.SYSTEM_ALERT_WINDOW\")"
+  },
+  {
+    "ID": "NETWORK_CONFIG_CLEARTEXT",
+    "Message": "cleartextTrafficPermitted=\"true\" in a network security config re-enables plain HTTP for all hosts. Allowlist only the specific domains that need it, or set it to false.",
+    "Severity": "blocker",
+    "Query": "(start_tag) @tag\n(self_closing_tag) @tag\n(#match? @tag \"^<base-config\\b\")\n(#match? @tag \"cleartextTrafficPermitted\\s*=\\s*[\\x22']true[\\x22']\")"
+  }
+]

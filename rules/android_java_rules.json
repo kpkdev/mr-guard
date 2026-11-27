@@ -1,0 +1,92 @@
+[
+  {
+    "ID": "JAVA_STATIC_CONTEXT_FIELD",
+    "Message": "A static Context/Activity/View field pins the View hierarchy and the whole Activity for the process lifetime. Store application context, or drop the static field.",
+    "Severity": "blocker",
+    "Query": "(field_declaration) @field\n(#match? @field \"\\\\bstatic\\\\b\")\n(#match? @field \"\\\\b(?:Activity|Context|ContextWrapper|View|Fragment|WebView|Dialog|Handler)\\\\b\")\n(#not-match? @field \"WeakReference\")"
+  },
+  {
+    "ID": "JAVA_WEBVIEW_NO_DESTROY",
+    "Message": "A class that owns a WebView never calls destroy(), so Chromium's native allocations and the WebView's Activity reference leak for the process lifetime.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bWebView\\\\b\")\n(#not-match? @cls \"\\\\.destroy\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "JAVA_ASYNC_TASK",
+    "Message": "AsyncTask is deprecated: it leaks the enclosing Activity, drops exceptions, and cannot be cancelled cleanly. Use ExecutorService or Kotlin coroutines.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bAsyncTask\\\\b\")"
+  },
+  {
+    "ID": "JAVA_HANDLER_CALLBACKS_NOT_REMOVED",
+    "Message": "postDelayed() runnables are never removed, so the message queue keeps the Activity and its views reachable after the screen is gone.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bpostDelayed\\\\s*\\\\(\")\n(#not-match? @cls \"removeCallbacks\")"
+  },
+  {
+    "ID": "JAVA_START_ACTIVITY_FOR_RESULT",
+    "Message": "startActivityForResult() is deprecated and loses its result across process death. Use the Activity Result API.",
+    "Severity": "warn",
+    "Query": "(method_invocation) @call\n(#match? @call \"\\\\bstartActivityForResult\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "JAVA_EMPTY_CATCH",
+    "Message": "An empty catch block swallows the exception, leaving the app in an unknown state with no diagnostics. Log it, rethrow it, or handle it.",
+    "Severity": "warn",
+    "Query": "(catch_clause) @cb\n(#match? @cb \"\\\\{\\\\s*\\\\}$\")"
+  },
+  {
+    "ID": "JAVA_PRINT_STACK_TRACE",
+    "Message": "printStackTrace() writes to stderr, which crash reporting does not capture and logcat often hides. Pass the throwable to your logger.",
+    "Severity": "nit",
+    "Query": "(method_invocation) @call\n(#match? @call \"\\\\.printStackTrace\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "JAVA_SYSTEM_OUT_PRINTLN",
+    "Message": "System.out.println bypasses logcat priorities and tags, is not stripped in release, and leaks data to anyone reading stdout. Use Log or a logging facade.",
+    "Severity": "nit",
+    "Query": "(method_invocation) @call\n(#match? @call \"\\\\bSystem\\\\s*\\\\.\\\\s*out\\\\s*\\\\.\\\\s*println\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "JAVA_STATIC_SIMPLE_DATE_FORMAT",
+    "Message": "SimpleDateFormat is not thread-safe; a static instance shared across threads produces corrupted dates and can throw. Use java.time (DateTimeFormatter) or a ThreadLocal.",
+    "Severity": "warn",
+    "Query": "(field_declaration) @field\n(#match? @field \"\\\\bstatic\\\\b\")\n(#match? @field \"\\\\bSimpleDateFormat\\\\b\")"
+  },
+  {
+    "ID": "JAVA_FINALIZE_OVERRIDE",
+    "Message": "finalize() is deprecated, runs on an unpredictable thread, and may never run. Close resources explicitly (try-with-resources, AutoCloseable) instead.",
+    "Severity": "warn",
+    "Query": "(method_declaration) @method\n(#match? @method \"\\\\bvoid\\\\s+finalize\\\\s*\\\\(\\\\s*\\\\)\")"
+  },
+  {
+    "ID": "JAVA_THREAD_CONSTRUCTION",
+    "Message": "Raw Thread creation is unbounded and not lifecycle-aware; leaked threads outlive the screen and hold its references. Use ExecutorService or coroutines.",
+    "Severity": "warn",
+    "Query": "(object_creation_expression) @new\n(#match? @new \"^new\\\\s+Thread\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "JAVA_WAKELOCK_NOT_RELEASED",
+    "Message": "Acquiring a PowerManager.WakeLock without release() or a timeout parameter causes device battery drain and keeps the CPU awake indefinitely after teardown.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bnewWakeLock\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\brelease\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "JAVA_BLE_SCAN_NOT_STOPPED",
+    "Message": "BluetoothLeScanner.startScan() without a matching stopScan() call in onStop()/onDestroy() keeps the Bluetooth chip active and drains battery/system memory.",
+    "Severity": "blocker",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\bstartScan\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\bstopScan\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "JAVA_CURSOR_NOT_CLOSED",
+    "Message": "Raw SQLite Cursor, InputStream, or OutputStream created without try-with-resources or explicit close() leaks underlying native file descriptors.",
+    "Severity": "warn",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"\\\\b(?:rawQuery|query|openFileInput|openFileOutput)\\\\s*\\\\(\")\n(#not-match? @cls \"\\\\bclose\\\\s*\\\\(\")"
+  },
+  {
+    "ID": "JAVA_DIRECT_SINGLETON_SERVICE_LOCATOR",
+    "Message": "Calling static .getInstance() or singleton methods directly inside UI/View logic couples UI components to concrete implementations. Inject interfaces via Dependency Injection.",
+    "Severity": "nit",
+    "Query": "(class_declaration) @cls\n(#match? @cls \"(?s)class\\\\s+\\\\w+.*\\\\b(?:Activity|Fragment|View)\\\\b\")\n(#match? @cls \"\\\\b[A-Z]\\\\w+(?:Manager|Service|Repository)\\\\.(?:getInstance|instance)\\\\b\")"
+  }
+]

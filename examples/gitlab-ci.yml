@@ -1,0 +1,37 @@
+# Drop-in mr-guard job for an Android merge-request pipeline.
+#
+# Two things this file gets right that are easy to get wrong:
+#   1. `merge_request_event` runs on every push to an MR and *only* on MRs, so
+#      you neither miss pushes nor pay for a second branch pipeline.
+#   2. The verdict cache means a rebase or a re-run re-asks the model nothing.
+#
+# Make the job a required status check (Settings > Merge requests > Status
+# checks) or it is only a comment nobody has to act on.
+
+mr-guard:
+  stage: review
+  image: golang:1.24
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    MR_GUARD_LLM_URL: $LLM_URL          # e.g. http://llm.internal:11434/v1
+    MR_GUARD_MODEL: qwen2.5-coder
+    MR_GUARD_CACHE_DIR: $CI_PROJECT_DIR/.mr-guard-cache
+  cache:
+    key: mr-guard-verdicts
+    paths:
+      - .mr-guard-cache/
+  before_script:
+    # The base commit is not always in a shallow clone.
+    - git fetch --no-tags origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+    # mr-guard vendored as a submodule at tools/mr-guard; swap for a container
+    # image or an artifact download if that suits your pipeline better.
+    - (cd tools/mr-guard && go build -o "$CI_PROJECT_DIR/mr-guard" .)
+  script:
+    - ./mr-guard
+        -base "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+        -head "$CI_COMMIT_SHA"
+        -rules tools/mr-guard/rules
+        -gitlab
+        -fail-on blocker
+  allow_failure: false

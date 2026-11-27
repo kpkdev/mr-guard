@@ -1,0 +1,11 @@
+/mr-guard
+/tmp/
+*.test
+.DS_Store
+.mr-guard-cache/
+
+.build/
+.testbed/
+.secrets/
+.idea/
+.vscode/
