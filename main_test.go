@@ -466,6 +466,72 @@ func TestReviewHint(t *testing.T) {
 	}
 }
 
+// TestReviewHintFiresForConfirmedBlocker is the wiring test for the hint: the
+// blocking-finding branch can only be evaluated after adjudication, so it must
+// show up in the report of a run that actually confirmed a blocker.
+func TestReviewHintFiresForConfirmedBlocker(t *testing.T) {
+	rb := newRepo(t, map[string]string{"app/src/Leaky.kt": preExistingLeak})
+	head := rb.commit(map[string]string{
+		"app/src/Leaky.kt": strings.Replace(preExistingLeak, "fun newThing() = 42", "fun newThing() = 42\n\nobject Leak {\n    lateinit var ctx: android.content.Context\n}", 1),
+	})
+	srv, _ := stubLLM(t, false, http.StatusOK)
+
+	rules := rulesDir(t)
+	t.Chdir(rb.dir)
+	code, stdout, stderr := runCLI(t,
+		"-base", rb.base, "-head", head,
+		"-rules", rules,
+		"-llm-url", srv.URL,
+		"-no-cache",
+	)
+	if code != report.ExitBlocking {
+		t.Fatalf("exit = %d, want %d\n%s", code, report.ExitBlocking, stderr)
+	}
+	// The fixture path carries no sensitive-surface needle, so the hint can
+	// only come from the confirmed blocking finding.
+	if !strings.Contains(stdout, "blocking finding") {
+		t.Fatalf("a confirmed blocker should raise the full-codebase review hint:\n%s", stdout)
+	}
+}
+
+// TestSameLineViolationsAreAllReported pins the fix where two distinct
+// violations sharing a line (two bad attributes on one line) collapsed into a
+// single finding.
+func TestSameLineViolationsAreAllReported(t *testing.T) {
+	clean := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <View android:layout_width=\"match_parent\" android:layout_height=\"match_parent\" />\n</FrameLayout>\n"
+	dirty := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <View android:background=\"#FF0000\" android:tint=\"#00FF00\" />\n</FrameLayout>\n"
+
+	rb := newRepo(t, map[string]string{"res/layout/colors.xml": clean})
+	head := rb.commit(map[string]string{"res/layout/colors.xml": dirty})
+	srv, _ := stubLLM(t, false, http.StatusOK)
+
+	rules := rulesDir(t)
+	t.Chdir(rb.dir)
+	code, stdout, stderr := runCLI(t,
+		"-base", rb.base, "-head", head,
+		"-rules", rules,
+		"-llm-url", srv.URL,
+		"-no-cache",
+		"-format", "json",
+	)
+	if code != report.ExitClean {
+		t.Fatalf("exit = %d, want %d (both findings are nits)\n%s", code, report.ExitClean, stderr)
+	}
+
+	var parsed report.Report
+	if err := json.Unmarshal([]byte(stdout), &parsed); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v\n%s", err, stdout)
+	}
+	if len(parsed.Findings) != 2 {
+		t.Fatalf("got %d findings, want 2 (one per offending attribute): %+v", len(parsed.Findings), parsed.Findings)
+	}
+	for _, f := range parsed.Findings {
+		if f.RuleID != "LAYOUT_HARDCODED_COLOR" || f.Status != report.Confirmed || f.Line != 3 {
+			t.Fatalf("unexpected finding: %+v", f)
+		}
+	}
+}
+
 // A clean MR must not produce a hint just because it exists.
 func TestCleanMRHasNoReviewHintInOutput(t *testing.T) {
 	rb := newRepo(t, map[string]string{"app/src/ui/Screen.kt": "class Screen { fun f() = 1 }\n"})

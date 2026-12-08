@@ -21,9 +21,12 @@ const (
 	// summaryMarker lets re-runs find and update their own note instead of
 	// stacking a new one on every push.
 	summaryMarker = "<!-- mr-guard:summary -->"
-	// discussionMarkerPrefix tags each inline thread so the same rule on the
-	// same file is not re-posted while the MR stays open.
+	// discussionMarkerPrefix tags each inline thread so the same finding is
+	// not re-posted while the MR stays open.
 	discussionMarkerPrefix = "<!-- mr-guard:"
+
+	// listPageSize is the page size used when walking GitLab's list endpoints.
+	listPageSize = 100
 )
 
 type Config struct {
@@ -286,8 +289,12 @@ func (c *client) postInline(cfg *Config, confirmed []report.Finding, existing []
 	return posted, nil
 }
 
+// discussionMarker tags a thread with the finding's rule, file, and line. The
+// line is part of the identity: a finding that moves to another line gets its
+// stale thread resolved and a fresh one posted at the new position, instead of
+// leaving the old thread anchored where the finding no longer is.
 func discussionMarker(f report.Finding) string {
-	return fmt.Sprintf("%s %s @ %s -->", discussionMarkerPrefix, f.RuleID, f.File)
+	return fmt.Sprintf("%s %s @ %s:%d -->", discussionMarkerPrefix, f.RuleID, f.File, f.Line)
 }
 
 type discussionNote struct {
@@ -330,12 +337,23 @@ func (d discussion) markers() []string {
 	return out
 }
 
+// discussions walks every page of the MR's discussion list; a single page
+// would let threads on later pages be missed and re-posted.
 func (c *client) discussions() ([]discussion, error) {
 	var out []discussion
-	if err := c.do(http.MethodGet, c.cfg.endpoint("discussions")+"?per_page=100", nil, &out); err != nil {
-		return nil, err
+	page := 1
+	for {
+		var batch []discussion
+		next, err := c.doWithNext(http.MethodGet, fmt.Sprintf("%s?per_page=%d&page=%d", c.cfg.endpoint("discussions"), listPageSize, page), nil, &batch)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, batch...)
+		if next == "" || len(batch) == 0 {
+			return out, nil
+		}
+		page++
 	}
-	return out, nil
 }
 
 func (c *client) resolve(discussionID string) error {
@@ -360,36 +378,55 @@ func markersIn(body string) []string {
 	}
 }
 
+type noteRef struct {
+	ID   int    `json:"id"`
+	Body string `json:"body"`
+}
+
 func upsertSummary(cfg *Config, rep *report.Report) error {
 	cl := newClient(cfg)
 	body := formatSummary(rep)
 
-	var notes []struct {
-		ID   int    `json:"id"`
-		Body string `json:"body"`
+	summary, err := cl.findSummaryNote()
+	if err != nil {
+		return err
 	}
-	if err := cl.do(http.MethodGet, cfg.endpoint("notes")+"?per_page=100", nil, &notes); err != nil {
-		return fmt.Errorf("list merge request notes: %w", err)
-	}
-
-	for _, n := range notes {
-		if !strings.Contains(n.Body, summaryMarker) {
-			continue
-		}
-		if n.Body == body {
-			return nil // already current; do not touch the MR timeline
-		}
-		path := cfg.endpoint("notes", strconv.Itoa(n.ID))
-		if err := cl.do(http.MethodPut, path, map[string]string{"body": body}, nil); err != nil {
-			return fmt.Errorf("update summary note: %w", err)
+	if summary == nil {
+		if err := cl.createNote(body); err != nil {
+			return fmt.Errorf("create summary note: %w", err)
 		}
 		return nil
 	}
-
-	if err := cl.createNote(body); err != nil {
-		return fmt.Errorf("create summary note: %w", err)
+	if summary.Body == body {
+		return nil // already current; do not touch the MR timeline
+	}
+	path := cfg.endpoint("notes", strconv.Itoa(summary.ID))
+	if err := cl.do(http.MethodPut, path, map[string]string{"body": body}, nil); err != nil {
+		return fmt.Errorf("update summary note: %w", err)
 	}
 	return nil
+}
+
+// findSummaryNote walks every page of the note list looking for the upserted
+// summary marker.
+func (c *client) findSummaryNote() (*noteRef, error) {
+	page := 1
+	for {
+		var batch []noteRef
+		next, err := c.doWithNext(http.MethodGet, fmt.Sprintf("%s?per_page=%d&page=%d", c.cfg.endpoint("notes"), listPageSize, page), nil, &batch)
+		if err != nil {
+			return nil, fmt.Errorf("list merge request notes: %w", err)
+		}
+		for i := range batch {
+			if strings.Contains(batch[i].Body, summaryMarker) {
+				return &batch[i], nil
+			}
+		}
+		if next == "" || len(batch) == 0 {
+			return nil, nil
+		}
+		page++
+	}
 }
 
 func (c *client) createNote(body string) error {
@@ -397,18 +434,25 @@ func (c *client) createNote(body string) error {
 }
 
 func (c *client) do(method, endpoint string, body any, out any) error {
+	_, err := c.doWithNext(method, endpoint, body, out)
+	return err
+}
+
+// doWithNext performs the request and returns GitLab's X-Next-Page header,
+// which list endpoints set when more pages follow.
+func (c *client) doWithNext(method, endpoint string, body any, out any) (string, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return "", err
 		}
 		reader = bytes.NewReader(raw)
 	}
 
 	req, err := http.NewRequest(method, endpoint, reader)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -418,23 +462,23 @@ func (c *client) do(method, endpoint string, body any, out any) error {
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return fmt.Errorf("decode response: %w", err)
+			return "", fmt.Errorf("decode response: %w", err)
 		}
 	}
-	return nil
+	return resp.Header.Get("X-Next-Page"), nil
 }
 
 func formatSummary(rep *report.Report) string {

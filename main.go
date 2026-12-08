@@ -85,14 +85,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	rep.DiffOnly = opts.diffOnly
 	rep.DryRun = opts.dryRun
 	rep.FailOn = opts.failOn
-	rep.DryRun = opts.dryRun
 
+	// parseFlags has already rejected any value ast.ParseSeverity would reject.
 	var minSeverity *ast.Severity
 	if opts.failOn != "none" {
-		sev, ok := ast.ParseSeverity(opts.failOn)
-		if !ok {
-			return fail(rep, stdout, stderr, fmt.Errorf("invalid -fail-on %q (want blocker|warn|nit|none)", opts.failOn), opts.format)
-		}
+		sev, _ := ast.ParseSeverity(opts.failOn)
 		minSeverity = &sev
 	}
 
@@ -223,6 +220,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	findings := buildFindings(candidates, batches, verdicts, opts.allowDismiss)
 	rep.Findings = findings
+	// Findings only exist now, so the blocking-finding branch of the review
+	// hint can be evaluated only at this point.
+	if opts.suggestReview {
+		rep.ReviewHint = reviewHint(changedFiles, findings)
+	}
 	for _, f := range findings {
 		switch f.Status {
 		case report.Confirmed:
@@ -358,12 +360,20 @@ func adjudicate(batches []fileBatch, contents map[string][]byte, reviewer *llm.C
 	return results, errs
 }
 
+// violationKey uniquely identifies a deduplicated violation. ast.Dedupe keys
+// on the same fields, so no two candidates in one run share a key; including
+// the snippet keeps two distinct violations on the same line bound to their
+// own verdicts.
+func violationKey(v ast.Violation) string {
+	return fmt.Sprintf("%s\x00%d\x00%s\x00%s", v.File, v.Line, v.RuleID, v.CodeSnippet)
+}
+
 func buildFindings(candidates []ast.Violation, batches []fileBatch, results map[string]batchResult, allowDismiss bool) []report.Finding {
 	// Map each candidate back to its position inside its file's batch.
 	pos := make(map[string]int, len(candidates))
 	for _, b := range batches {
 		for i, v := range b.items {
-			pos[fmt.Sprintf("%s\x00%d\x00%s", v.File, v.Line, v.RuleID)] = i
+			pos[violationKey(v)] = i
 		}
 	}
 
@@ -378,7 +388,7 @@ func buildFindings(candidates []ast.Violation, batches []fileBatch, results map[
 			Snippet:  v.ShortSnippet(8),
 		}
 		res, batchOK := results[v.File]
-		review, hasVerdict := res.verdicts[pos[fmt.Sprintf("%s\x00%d\x00%s", v.File, v.Line, v.RuleID)]]
+		review, hasVerdict := res.verdicts[pos[violationKey(v)]]
 
 		switch {
 		case !batchOK || !hasVerdict || !review.Reviewed:

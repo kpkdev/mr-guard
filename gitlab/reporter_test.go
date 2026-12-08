@@ -33,11 +33,11 @@ type fakeGitlab struct {
 	discResolves int
 }
 
-func (f *fakeGitlab) seed(ruleID, file string) string {
+func (f *fakeGitlab) seed(ruleID, file string, line int) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextID++
-	d := &fakeDiscussion{id: fmt.Sprintf("d%d", f.nextID), body: fmt.Sprintf("%s %s @ %s -->", discussionMarkerPrefix, ruleID, file)}
+	d := &fakeDiscussion{id: fmt.Sprintf("d%d", f.nextID), body: fmt.Sprintf("%s %s @ %s:%d -->", discussionMarkerPrefix, ruleID, file, line)}
 	f.discs = append(f.discs, d)
 	return d.id
 }
@@ -181,8 +181,8 @@ func TestPostIsIdempotent(t *testing.T) {
 
 func TestStaleThreadsAreResolved(t *testing.T) {
 	fake, cfg := newFake(t)
-	staleA := fake.seed("STATIC_CONTEXT_LEAK", "app/Old.kt")
-	staleB := fake.seed("TRUST_ALL_CERTS", "app/Net.kt")
+	staleA := fake.seed("STATIC_CONTEXT_LEAK", "app/Old.kt", 1)
+	staleB := fake.seed("TRUST_ALL_CERTS", "app/Net.kt", 1)
 
 	rep := report.New()
 	rep.HeadRef = "deadbeefcafe"
@@ -209,8 +209,8 @@ func TestStaleThreadsAreResolved(t *testing.T) {
 
 func TestCurrentThreadsAreNotResolved(t *testing.T) {
 	fake, cfg := newFake(t)
-	current := fake.seed("STATIC_CONTEXT_LEAK", "app/X.kt")
-	other := fake.seed("TRUST_ALL_CERTS", "app/Net.kt")
+	current := fake.seed("STATIC_CONTEXT_LEAK", "app/X.kt", 42)
+	other := fake.seed("TRUST_ALL_CERTS", "app/Net.kt", 1)
 
 	res, err := Post(cfg, blockerReport(), PostOptions{ResolveStale: true})
 	if err != nil {
@@ -229,7 +229,7 @@ func TestCurrentThreadsAreNotResolved(t *testing.T) {
 
 func TestResolveStaleCanBeDisabled(t *testing.T) {
 	fake, cfg := newFake(t)
-	id := fake.seed("TRUST_ALL_CERTS", "app/Net.kt")
+	id := fake.seed("TRUST_ALL_CERTS", "app/Net.kt", 1)
 
 	if _, err := Post(cfg, blockerReport(), PostOptions{ResolveStale: false}); err != nil {
 		t.Fatal(err)
@@ -242,7 +242,7 @@ func TestResolveStaleCanBeDisabled(t *testing.T) {
 // An already-resolved thread plus a regression should produce a fresh thread.
 func TestRegressionAfterResolvePostsAgain(t *testing.T) {
 	fake, cfg := newFake(t)
-	id := fake.seed("STATIC_CONTEXT_LEAK", "app/X.kt")
+	id := fake.seed("STATIC_CONTEXT_LEAK", "app/X.kt", 42)
 	fake.mu.Lock()
 	for _, d := range fake.discs {
 		if d.id == id {
@@ -337,16 +337,20 @@ func TestSummaryCarriesHintAndCounts(t *testing.T) {
 	}
 }
 
-func TestDiscussionMarkerIsStable(t *testing.T) {
+func TestDiscussionMarkerIsLineScoped(t *testing.T) {
 	f := report.Finding{RuleID: "STATIC_CONTEXT_LEAK", File: "app/X.kt", Line: 42}
 	m := discussionMarker(f)
 	if !strings.HasPrefix(m, discussionMarkerPrefix) || !strings.HasSuffix(m, "-->") {
 		t.Fatalf("unexpected marker: %q", m)
 	}
-	// Line numbers move between pushes, so the marker deliberately ignores them.
+	if !strings.Contains(m, "app/X.kt:42") {
+		t.Fatalf("marker should carry rule, file, and line: %q", m)
+	}
+	// A finding that moves lines must get a different marker, so the stale
+	// thread is resolved and a fresh one is posted at the new position.
 	f.Line = 99
-	if discussionMarker(f) != m {
-		t.Fatal("marker must not depend on the line number")
+	if discussionMarker(f) == m {
+		t.Fatal("marker must distinguish findings by line")
 	}
 }
 
@@ -358,5 +362,125 @@ func TestMarkersInHandlesMultiple(t *testing.T) {
 	}
 	if !strings.Contains(got[0], " A @ f.kt") || !strings.Contains(got[1], " B @ g.kt") {
 		t.Fatalf("unexpected markers: %v", got)
+	}
+}
+
+// TestDiscussionListingIsPaginated verifies the X-Next-Page walk: a thread
+// that only exists on page 2 must still be recognized, or it gets re-posted.
+func TestDiscussionListingIsPaginated(t *testing.T) {
+	var posted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge_requests/5"):
+			_, _ = io.WriteString(w, `{"diff_refs":{"base_sha":"base","head_sha":"head","start_sha":"start"}}`)
+
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/discussions"):
+			if r.URL.Query().Get("page") == "2" {
+				_ = json.NewEncoder(w).Encode([]map[string]any{{
+					"id": "d2",
+					"notes": []map[string]any{{
+						"body":       discussionMarkerPrefix + " STATIC_CONTEXT_LEAK @ app/X.kt:42 -->\nold thread",
+						"resolvable": true,
+						"resolved":   false,
+					}},
+				}})
+				return
+			}
+			w.Header().Set("X-Next-Page", "2")
+			filler := make([]map[string]any, 0, listPageSize)
+			for i := 0; i < listPageSize; i++ {
+				filler = append(filler, map[string]any{
+					"id":    fmt.Sprintf("p1-%d", i),
+					"notes": []map[string]any{{"body": "unrelated chat", "resolvable": true, "resolved": false}},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(filler)
+
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/discussions"):
+			var payload map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			body, _ := payload["body"].(string)
+			posted = append(posted, body)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":"new"}`)
+
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/notes"):
+			_ = json.NewEncoder(w).Encode([]any{})
+
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/notes"):
+			_, _ = io.WriteString(w, `{"id":1}`)
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	cfg := &Config{APIURL: srv.URL, ProjectID: "1", MRIID: "5", Token: "token", HeadSHA: "head"}
+
+	res, err := Post(cfg, blockerReport(), PostOptions{ResolveStale: true})
+	if err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	// app/X.kt:42 already has a thread (page 2); only app/Y.kt:7 is new.
+	if res.Posted != 1 {
+		t.Fatalf("posted %d threads, want 1 (the page-2 thread must be recognized)", res.Posted)
+	}
+	for _, body := range posted {
+		if strings.Contains(body, "app/X.kt") {
+			t.Fatalf("re-posted a thread that already existed:\n%s", body)
+		}
+	}
+}
+
+// TestSummaryUpsertIsPaginated verifies the summary marker is found even when
+// it sits beyond the first page of notes; otherwise every run appends a
+// second summary instead of updating the first.
+func TestSummaryUpsertIsPaginated(t *testing.T) {
+	var puts, posts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/merge_requests/5"):
+			_, _ = io.WriteString(w, `{"diff_refs":{"base_sha":"base","head_sha":"head","start_sha":"start"}}`)
+
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/discussions"):
+			_ = json.NewEncoder(w).Encode([]any{})
+
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/notes"):
+			if r.URL.Query().Get("page") == "2" {
+				_ = json.NewEncoder(w).Encode([]map[string]any{{
+					"id":   999,
+					"body": summaryMarker + "\n## 🛑 mr-guard: **blocked** — stale summary",
+				}})
+				return
+			}
+			w.Header().Set("X-Next-Page", "2")
+			filler := make([]map[string]any, 0, listPageSize)
+			for i := 0; i < listPageSize; i++ {
+				filler = append(filler, map[string]any{"id": 1000 + i, "body": fmt.Sprintf("chat note %d", i)})
+			}
+			_ = json.NewEncoder(w).Encode(filler)
+
+		case r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/notes/"):
+			puts++
+			_, _ = io.WriteString(w, `{"id":999}`)
+
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/notes"):
+			posts++
+			_, _ = io.WriteString(w, `{"id":1000}`)
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	cfg := &Config{APIURL: srv.URL, ProjectID: "1", MRIID: "5", Token: "token", HeadSHA: "head"}
+
+	clean := report.New()
+	clean.HeadRef = "deadbeefcafe"
+	if _, err := Post(cfg, clean, PostOptions{ResolveStale: true}); err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	if puts != 1 || posts != 0 {
+		t.Fatalf("puts=%d posts=%d, want 1 and 0 (summary on page 2 must be updated in place)", puts, posts)
 	}
 }

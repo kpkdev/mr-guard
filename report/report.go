@@ -79,8 +79,10 @@ type Report struct {
 	GeneratedAt time.Time `json:"generated_at"`
 }
 
+// New returns an empty report. Version is left unset: main is the single
+// source of the tool version and assigns it before rendering.
 func New() *Report {
-	return &Report{Tool: "mr-guard", Version: "0.2.0", GeneratedAt: time.Now().UTC()}
+	return &Report{Tool: "mr-guard", GeneratedAt: time.Now().UTC()}
 }
 
 // Sort orders findings so the terminal and JSON output are deterministic:

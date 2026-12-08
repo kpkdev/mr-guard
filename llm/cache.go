@@ -17,10 +17,15 @@ type Cache interface {
 	Put(key string, v Verdict)
 }
 
+// keyVersion participates in every cache key. Bump it whenever the review
+// prompt, the verdict schema, or the batching changes in a way that could flip
+// a verdict, so stale verdicts are never reused across such a change.
+const keyVersion = "1"
+
 // KeyFor builds a stable cache key from everything that can change a verdict.
 func KeyFor(model, ruleID, snippet, context string) string {
 	h := sha256.New()
-	for _, part := range []string{model, ruleID, snippet, context} {
+	for _, part := range []string{keyVersion, model, ruleID, snippet, context} {
 		fmt.Fprintf(h, "%d:%s\x00", len(part), part)
 	}
 	return hex.EncodeToString(h.Sum(nil))

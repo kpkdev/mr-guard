@@ -282,6 +282,17 @@ func TestFilterLinesAndDedupe(t *testing.T) {
 	if len(kept) != 1 || dupes != 1 {
 		t.Fatalf("Dedupe = %d kept, %d dupes; want 1, 1", len(kept), dupes)
 	}
+
+	// Two distinct violations that merely share a line are separate findings;
+	// only byte-identical hits collapse.
+	kept, dupes = Dedupe([]Violation{
+		{RuleID: "A", File: "f.kt", Line: 1, CodeSnippet: `android:text="hi"`},
+		{RuleID: "A", File: "f.kt", Line: 1, CodeSnippet: `android:text="bye"`},
+		{RuleID: "A", File: "f.kt", Line: 1, CodeSnippet: `android:text="hi"`},
+	})
+	if len(kept) != 2 || dupes != 1 {
+		t.Fatalf("Dedupe = %d kept, %d dupes; want 2, 1", len(kept), dupes)
+	}
 }
 
 func TestShortSnippetTruncates(t *testing.T) {

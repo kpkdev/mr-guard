@@ -143,7 +143,7 @@ git fetch --no-tags origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
 ### What gets posted
 
 - **One summary note per MR**, upserted in place. It carries the verdict (`blocked` / `passing` / `clean` / `inconclusive`), the blocking findings, the advisory ones, and the diff stats. Because it is upserted, a previously red note turns green when the author fixes the problem instead of stacking a new comment on every push.
-- **One inline discussion per confirmed finding**, marked with a hidden `<!-- mr-guard: RULE @ path -->` tag. Re-runs skip threads that already exist, so a push that changes nothing new adds nothing. Use `-repost` if you want them re-created.
+- **One inline discussion per confirmed finding**, marked with a hidden `<!-- mr-guard: RULE @ path:line -->` tag. Re-runs skip threads that already exist, so a push that changes nothing new adds nothing. The line is part of the identity: a finding that moves to another line gets its stale thread resolved and a fresh one posted at the new position. Use `-repost` if you want threads re-created unconditionally.
 - **Stale threads are resolved.** Every run compares the open mr-guard threads against the current findings and resolves the ones whose finding is gone. A fixed MR closes its own comments instead of leaving a wall of red from a previous push. A resolved thread does not suppress a future report: if the same finding comes back, a new thread is posted.
 - **Never** an inline thread for an unverified candidate. If the model was unreachable, the summary says so and the exit code is `2`.
 
@@ -163,7 +163,7 @@ It also fires when there is a confirmed blocking finding, since that is the mome
 
 ## Verdict cache
 
-Verdicts are keyed by model, rule, snippet, and context window. Re-runs, rebases, and repeated findings cost nothing. The cache is content-addressed and safe to share between jobs.
+Verdicts are keyed by model, rule, snippet, context window, and a version of the review prompt itself — changing the prompt or the verdict schema invalidates old verdicts instead of silently reusing them. Re-runs, rebases, and repeated findings cost nothing. The cache is content-addressed and safe to share between jobs.
 
 ## JSON output
 

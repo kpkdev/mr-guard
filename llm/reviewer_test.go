@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -182,6 +183,38 @@ func TestResponseFormatRejectionFallsBack(t *testing.T) {
 	}
 	if n := atomic.LoadInt32(&calls); n != 2 {
 		t.Fatalf("made %d calls, want 2", n)
+	}
+}
+
+// TestConcurrentBatchesShareJSONFallback pins the shared-client race: batches
+// are adjudicated in parallel, and the "endpoint rejects response_format"
+// memory must be safe under concurrent reads and writes. Run under -race.
+func TestConcurrentBatchesShareJSONFallback(t *testing.T) {
+	srv := server(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "response_format") {
+			http.Error(w, "unknown field response_format", http.StatusBadRequest)
+			return
+		}
+		writeChat(t, w, `{"verdicts":[{"index":0,"is_false_positive":false,"reason":"a"},{"index":1,"is_false_positive":false,"reason":"b"}]}`)
+	})
+
+	client := NewClient(srv.URL, "m", "")
+	const workers = 8
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, errs[i] = client.VerifyBatch(context.Background(), "f.kt", testViolations(), []byte("x\n"), 2)
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("worker %d: %v", i, err)
+		}
 	}
 }
 

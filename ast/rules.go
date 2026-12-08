@@ -438,13 +438,15 @@ func FilterLines(vs []Violation, keep func(line int) bool) ([]Violation, int) {
 	return out, dropped
 }
 
-// Dedupe collapses violations that land on the same line of the same file for
-// the same rule, which happens with nested-element and multi-capture queries.
+// Dedupe collapses byte-identical violations — same rule, same line, same
+// captured node — which is what nested-element and multi-capture queries
+// produce. Distinct matches that merely share a line (two bad attributes on
+// one line) are kept: they are separate violations.
 func Dedupe(vs []Violation) ([]Violation, int) {
 	seen := make(map[string]struct{}, len(vs))
 	out := make([]Violation, 0, len(vs))
 	for _, v := range vs {
-		key := v.File + "\x00" + v.RuleID + "\x00" + strconv.Itoa(v.Line)
+		key := v.File + "\x00" + v.RuleID + "\x00" + strconv.Itoa(v.Line) + "\x00" + v.CodeSnippet
 		if _, ok := seen[key]; ok {
 			continue
 		}

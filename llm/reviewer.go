@@ -46,8 +46,9 @@ type Client struct {
 	HTTPClient  *http.Client
 	Cache       Cache
 	MaxAttempts int
-	// NoJSONMode disables response_format for endpoints that reject it.
-	NoJSONMode bool
+	// noJSON disables response_format for endpoints that reject it. It is
+	// atomic because batches are adjudicated concurrently on one client.
+	noJSON atomic.Bool
 
 	calls     atomic.Int64
 	cacheHits atomic.Int64
@@ -214,7 +215,7 @@ func (c *Client) requestVerdicts(ctx context.Context, file string, todo []batchI
 			{Role: "user", Content: b.String()},
 		},
 	}
-	if !c.NoJSONMode {
+	if !c.noJSON.Load() {
 		body.ResponseFormat = &responseFormat{Type: "json_object"}
 	}
 
@@ -293,9 +294,13 @@ func (c *Client) post(ctx context.Context, body chatRequest) (string, error) {
 		lastErr = err
 
 		// An endpoint that rejects response_format is a configuration fact, not
-		// a transient failure: retry once without it and remember the choice.
-		if !c.NoJSONMode && strings.Contains(err.Error(), "response_format") {
-			c.NoJSONMode = true
+		// a transient failure: retry once without it and remember the choice
+		// for future requests. The decision keys off this request's body, not
+		// the shared flag: another goroutine may set the flag between this
+		// request being built and it failing, and this request still needs its
+		// own retry.
+		if body.ResponseFormat != nil && strings.Contains(err.Error(), "response_format") {
+			c.noJSON.Store(true)
 			body.ResponseFormat = nil
 			raw, _, err = c.postOnce(ctx, body)
 			if err == nil {
